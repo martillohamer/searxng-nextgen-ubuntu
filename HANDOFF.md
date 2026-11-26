@@ -1,6 +1,6 @@
 # HANDOFF — SEARVGA // T-800
 
-Estado: operativo en `main` (HEAD `7e5450367`). Punto de respaldo: tag `Ubuntor-Final`.
+Estado: operativo en `feat/celula-inteligencia`. Punto de respaldo: tag `Ubuntor-Final`.
 
 ## Arquitectura real
 
@@ -30,6 +30,13 @@ Cuatro servicios en `docker-compose.yml`:
 No se añadieron dependencias: `ui/index.html` es autocontenido y `ui/nginx.conf` conserva la CSP original (`default-src 'self'`, `connect-src 'self'`, etc.). Web Crypto exige contexto seguro; en local se usa `http://127.0.0.1:8890`.
 
 Arranque y operación: `./arrancar-searvga.sh` levanta el stack y valida `/health` y `/api/search`; la rotación del circuito de Tor se ejecuta en el host con `./rotar-ip-tor.sh` y no se expone desde la UI.
+
+## Cierre de la Fase 4 — Inteligencia Célula
+
+- `793930434` — Célula de Inteligencia: panel `CÉLULA` con tecla `I`, modos briefing / guion 9:16 / ángulos, interruptores para incluir resultados, Rayos X y dossier desbloqueado, chips de `next_queries` y pase al dossier en RAM. `POST /analyze` en el inspector consulta un motor OpenAI-compatible del host y devuelve JSON con `ok`, `mode`, `text`, `next_queries` (máx. 3) y `model`; fallos limpios con `400`/`502`/`503`. CSP intacta, sin librerías ni CDN.
+- `63bef7c8d` — `LLM_API_KEY` opcional: se lee del entorno, se envía como `Authorization: Bearer …` a `/models` y `/chat/completions`, se redacta en detalles de error y nunca aparece en `/health` ni en logs. Se interpola desde `.env` o el entorno del host mediante `${LLM_API_KEY:-}`; `.env` está en `.gitignore`.
+- `2027a59e4` — `LLM_BASE_URL` apunta a `http://172.20.0.1:3001/v1`, gateway del bridge TCP hacia el router local en `127.0.0.1:3001`. El tráfico del LLM no pasa por Tor.
+- El parseo de respuestas descarta bloques de razonamiento interno (`<think>`, `<thinking>`, `<reasoning>`) antes de interpretar el JSON o mostrar el texto, de modo que la UI nunca expone ese contenido al usuario.
 
 ## Notas prácticas
 

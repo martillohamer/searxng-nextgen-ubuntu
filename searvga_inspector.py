@@ -11,6 +11,7 @@ import socket
 import ipaddress
 import io
 import json
+import re
 import hashlib
 import asyncio
 from datetime import datetime, timezone
@@ -570,8 +571,11 @@ async def _resolve_llm_model(client, headers):
 
 
 def _parse_llm_response(content):
-    """Acepta JSON con text/next_queries o texto plano; nunca escribe en disco."""
+    """Acepta JSON con text/next_queries o texto plano; nunca muestra razonamiento."""
     text = str(content or "").strip()
+    # Modelos de razonamiento anteponen <think>/<reasoning>: se descartan siempre.
+    text = re.sub(r"<(think|thinking|reasoning)\b[^>]*>[\s\S]*?</\1>", "", text, flags=re.IGNORECASE).strip()
+    text = re.sub(r"<(think|thinking|reasoning)\b[^>]*>[\s\S]*$", "", text, flags=re.IGNORECASE).strip()
     if text.startswith("```"):
         lines = text.splitlines()
         if lines and lines[0].startswith("```"):
