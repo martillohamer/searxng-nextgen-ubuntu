@@ -32,7 +32,7 @@ MAX_MEMORY_MB = 256
 TOR_PROXY = os.getenv("TOR_PROXY", "socks5h://searvga_tor:9150")  # a través de searvga_tor
 
 # Motor LLM local compatible con OpenAI (host, sin pasar por Tor ni por disco)
-LLM_BASE_URL = os.getenv("LLM_BASE_URL", "http://host.docker.internal:3001/v1").rstrip("/")
+LLM_BASE_URL = os.getenv("LLM_BASE_URL", "http://manteka-freellmapi-extended:3005/v1").rstrip("/")
 LLM_MODEL = os.getenv("LLM_MODEL", "auto")
 try:
     LLM_TIMEOUT_S = float(os.getenv("LLM_TIMEOUT_S", "35"))

@@ -34,6 +34,8 @@ Buscador local construido sobre SearXNG, con todo el tráfico saliente a través
 
 SearXNG también es accesible directamente en `http://127.0.0.1:8889/`. El resto de los servicios solo se comunican dentro de la red de Docker.
 
+La red `searxng-nextgen-ubuntu_default` (`172.20.0.0/16`) es compartida con el gateway LLM `manteka-freellmapi-extended` (Repositorio B, `127.0.0.1:3005`). El inspector alcanza la API OpenAI-compatible del gateway mediante su alias Docker `http://manteka-freellmapi-extended:3005/v1` (configurable con `LLM_BASE_URL`), sin pasar por Tor ni abrir puertos adicionales. El script `./arrancar-todo-searvga.sh` levanta/verifica ambos stacks.
+
 ## Servicios
 
 | Servicio (`docker-compose.yml`) | Contenedor | Acceso | Función |
@@ -105,5 +107,6 @@ Los atajos del HUD son `/` (buscar), `H` (HUD), `G` (grafo), `D` (dossier), `I` 
 
 - En `searx/settings.yml` la salida por Tor se define con `outgoing.using_tor_proxy: true` y `outgoing.proxies` con `all://: socks5h://searvga_tor:9150`. `request_timeout` es 45 s, `max_request_timeout` 120 s y el motor `ahmia` (categoría `onions`) tiene 60 s; `torch` está marcado como `inactive: true`.
 - El límite del inspector se controla con la variable `MAX_FILE_SIZE_MB` en `docker-compose.yml`; el valor por defecto es 8. Cambiarla requiere recrear el contenedor.
+- La Célula (`POST /analyze`) usa `LLM_BASE_URL=${LLM_BASE_URL:-http://manteka-freellmapi-extended:3005/v1}` en `docker-compose.yml`, resuelto por el alias del gateway en `searxng-nextgen-ubuntu_default`; no requiere bridge TCP ni exponer `3005` fuera de `127.0.0.1`.
 - Tras modificar `searvga_inspector.py` es necesario recrear el servicio, porque no se ejecuta con `--reload`: `docker compose up -d --force-recreate inspector`.
 - Los respaldos locales en `.searvga-backups/` están excluidos en `.gitignore` y no forman parte del repositorio.
