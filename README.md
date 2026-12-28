@@ -141,3 +141,10 @@ pytest -q tests/unit/test_inspector.py    # 70 passed
 - Tras modificar `searvga_inspector.py`, recrear solo ese servicio: `docker compose up -d --force-recreate inspector`. Un cambio en `searx/settings.yml` requiere recrear `core`; en `ui/nginx.conf` o `ui/index.html`, recrear `ui`.
 - Detener el stack: `docker compose down`. Los respaldos en `.searvga-backups/` están excluidos en `.gitignore`.
 - Evolución documentada en `HANDOFF.md`; arquitectura y specs históricas en `docs/superpowers/`.
+
+## Observabilidad (Ecosistema martillohamer)
+
+- **Métricas Prometheus:** `http://127.0.0.1:8890/metrics` (`searvga_inspect_total`, `searvga_analyze_total`).
+- **Logs en Loki:** `searvga_inspector` y `searvga_ui` usan `json-file` rotado (`10m` x `3`) hacia Loki (`http://127.0.0.1:3100`). `searvga_core` y `searvga_tor` permanecen en `driver: none` por privacidad.
+- **Dashboards y alertas:** Grafana en `http://127.0.0.1:3006` (`SearvgaSsrfBlockedSpike`, `SearvgaAnalyzeErrorSpike`).
+- **Arranque Nginx:** `ui/nginx.conf` usa `resolver 127.0.0.11 valid=10s ipv6=off;` y variables en `proxy_pass` para evitar condiciones de carrera al recrear contenedores.
