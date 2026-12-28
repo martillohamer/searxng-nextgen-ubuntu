@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" width="1200" height="280" role="img" aria-labelledby="title desc">
+  <title id="title">SEARVGA // T-800</title>
+  <desc id="desc">SearXNG · Tor SOCKS5 · Inspector Forense · Célula LLM</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#040907"/>
+      <stop offset="1" stop-color="#0a1510"/>
+    </linearGradient>
+    <linearGradient id="scan" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#39ff14" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#39ff14" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#39ff14" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#39ff14" stroke-opacity="0.07" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="280" fill="url(#bg)"/>
+  <rect width="1200" height="280" fill="url(#grid)"/>
+  <rect x="0" y="0" width="1200" height="3" fill="#39ff14"/>
+  <rect x="0" y="277" width="1200" height="3" fill="#39ff14" opacity="0.45"/>
+  <rect x="0" y="96" width="1200" height="2" fill="url(#scan)"/>
+
+  <g fill="none" stroke="#39ff14" stroke-opacity="0.55" stroke-width="2">
+    <path d="M 56 48 h 28 v 28 h -28 z"/>
+    <path d="M 64 62 l 6 6 10 -12"/>
+    <path d="M 1112 48 h 28 v 28 h -28 z"/>
+    <path d="M 1120 62 h 12 M 1126 56 v 12"/>
+  </g>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+    <text x="56" y="44" fill="#39ff14" font-size="13" letter-spacing="3" opacity="0.75">[ T-800 // LOCAL INTELLECTUAL TERMINAL ]</text>
+    <text x="56" y="146" fill="#39ff14" font-size="58" font-weight="700" letter-spacing="4">SEARVGA // T-800</text>
+    <text x="56" y="196" fill="#d6ffe0" font-size="22" letter-spacing="1">SearXNG · Tor SOCKS5 · Inspector Forense · Célula LLM</text>
+    <text x="56" y="244" fill="#39ff14" font-size="13" letter-spacing="2" opacity="0.65">$ status --up  |  127.0.0.1:8890  |  read_only  |  cap_drop=ALL</text>
+  </g>
+</svg>
