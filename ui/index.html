@@ -300,7 +300,7 @@ button[data-onion="1"].onion-on{border-color:#ff2d20!important;color:#fff!import
       <button id="celula-inc-dossier" type="button" aria-pressed="true" class="on">DOSSIER: ON</button>
     </div>
     <div class="celula-actions">
-      <button id="celula-run" type="button">EJECUTAR ANÁLISIS</button>
+      <button id="celula-run" type="button">EJECUTAR ANÁLISIS</button> <button id="celula-e2e" type="button">[CÉLULA E2E]</button>
       <button id="celula-add" type="button">+ AÑADIR A DOSSIER</button>
       <span class="celula-status" id="celula-status">LOCAL · CLAVE NUNCA ENVIADA</span>
     </div>
@@ -871,6 +871,34 @@ function celulaAdd(){
   });
   celulaMsg("ANÁLISIS AÑADIDO AL DOSSIER RAM","ok");
 }
+function celulaE2E(){
+  if(celulaBusy){celulaMsg("ANÁLISIS EN CURSO","warn");return}
+  var payload=celulaCollect();
+  var q=(payload.query||"").trim();
+  var urlMatch=q.match(/https?:\/\/[^\s]+/i);
+  var doInspect=urlMatch?fetch("/inspect?url="+encodeURIComponent(urlMatch[0]),{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).catch(function(){return null}):Promise.resolve(null);
+  setOp("E2E","busy");
+  doInspect.then(function(insp){
+    if(insp&&typeof drawGrafo==="function"){try{drawGrafo()}catch(e){}}
+    if(insp&&!state.dossierLocked&&Array.isArray(state.dossier)){
+      state.dossier.unshift({type:"RECON",ts:new Date().toISOString(),data:insp});
+      if(typeof renderDossier==="function")renderDossier();
+    }
+    celulaRun();
+    var tries=0,timer=setInterval(function(){
+      tries++;
+      if(!celulaBusy||tries>120){
+        clearInterval(timer);
+        if(celulaResult&&!state.dossierLocked&&Array.isArray(state.dossier)){
+          state.dossier.unshift({type:"E2E_ANALYZE",ts:new Date().toISOString(),data:celulaResult});
+          if(typeof renderDossier==="function")renderDossier();
+          if(typeof setDossierOpen==="function")setDossierOpen(true);
+          celulaMsg("E2E COMPLETO · DOSSIER RAM LISTO (.MD/.JSON)","ok");
+        }
+      }
+    },500);
+  });
+}
 if($("celula-toggle"))$("celula-toggle").addEventListener("click",function(){setCelulaOpen(!celulaOpen)});
 if($("celula-close"))$("celula-close").addEventListener("click",function(){setCelulaOpen(false)});
 if($("celula-inc-results"))$("celula-inc-results").addEventListener("click",function(){celulaToggle("results","RESULTADOS",this)});
@@ -878,6 +906,7 @@ if($("celula-inc-inspect"))$("celula-inc-inspect").addEventListener("click",func
 if($("celula-inc-dossier"))$("celula-inc-dossier").addEventListener("click",function(){celulaToggle("dossier","DOSSIER",this)});
 if($("celula-run"))$("celula-run").addEventListener("click",celulaRun);
 if($("celula-add"))$("celula-add").addEventListener("click",celulaAdd);
+if($("celula-e2e"))$("celula-e2e").addEventListener("click",celulaE2E);
 
 function status(ok,msg,ms,cnt){
   $("dot").className="dot "+(ok?"ok":"err");
