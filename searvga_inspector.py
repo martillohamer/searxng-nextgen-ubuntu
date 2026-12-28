@@ -24,7 +24,7 @@ import exifread
 from PIL import Image
 from pypdf import PdfReader
 from fastapi import FastAPI, Query, HTTPException, Body
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 # Configuración de memoria y límites
 MAX_FILE_SIZE_MB = int(os.getenv("MAX_FILE_SIZE_MB", "8"))
@@ -50,6 +50,35 @@ LLM_PIPELINE_ID = os.getenv("LLM_PIPELINE_ID", "search-and-synthesize").strip() 
 LLM_PIPELINE_FALLBACK = os.getenv("LLM_PIPELINE_FALLBACK", "1").strip().lower() not in ("0", "false", "no", "off")
 
 ANALYZE_MODES = ("briefing", "guion", "angulos")
+
+# --- Métricas Prometheus en memoria (texto plano, sin dependencias externas) ---
+INSPECT_TOTAL = {"ok": 0, "ssrf_blocked": 0, "too_large": 0, "error": 0}
+ANALYZE_TOTAL = {
+    "pipeline": {"ok": 0, "partial_error": 0, "error": 0},
+    "chat": {"ok": 0, "partial_error": 0, "error": 0},
+}
+LATENCIAS_LLM: list[float] = []
+INSPECTOR_UP = 1
+
+
+def _metrics_body() -> str:
+    """Cuerpo Prometheus formato text/plain; version=0.0.4."""
+    parts: list[str] = []
+    for s, v in INSPECT_TOTAL.items():
+        parts.append(f'searvga_inspect_total{{status="{s}"}} {v}')
+    for md in ("pipeline", "chat"):
+        for st, v in ANALYZE_TOTAL[md].items():
+            parts.append(f'searvga_analyze_total{{mode="{md}",status="{st}"}} {v}')
+    if LATENCIAS_LLM:
+        n = len(LATENCIAS_LLM)
+        s = sum(LATENCIAS_LLM)
+        parts.append(f'searvga_llm_latency_seconds_count {n}')
+        parts.append(f'searvga_llm_latency_seconds_sum {s}')
+        parts.append(f'searvga_llm_latency_seconds_mean {s / n}')
+    parts.append(f'searvga_inspector_up {INSPECTOR_UP}')
+    return "\n".join(parts) + "\n"
+
+
 ANALYZE_SYSTEM_PROMPTS = {
     "briefing": (
         "Eres un analista tactico de SEARVGA. Redacta en espanol un briefing operativo "
@@ -194,6 +223,12 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc"
 )
+
+
+@app.get("/metrics")
+async def metrics_endpoint():
+    from fastapi.responses import PlainTextResponse
+    return PlainTextResponse(_metrics_body(), media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
 async def descargar_con_tor(url: str, max_size: int = MAX_FILE_SIZE) -> tuple[bytes, str]:
