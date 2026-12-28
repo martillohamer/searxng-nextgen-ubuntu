@@ -1,6 +1,9 @@
 use_default_settings: true
 server:
-  secret_key: 1cc48ea20cfc4a6daa84e545304beeb553516c8812e64c43a603af5c4b029c10
+  # SECRETO: se inyecta por entorno con SEARXNG_SECRET desde .env (ver docker-compose.yml).
+  # SearXNG aplica SEARXNG_SECRET por encima de este fichero (searx/settings_defaults.py).
+  # Fallback seguro: si no se define, docker compose falla al arrancar en lugar de
+  # usar una clave débil o vacía. Generar con: openssl rand -hex 32
   limiter: false
   bind_address: 0.0.0.0
   port: 8080

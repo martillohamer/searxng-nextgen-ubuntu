@@ -60,52 +60,60 @@ ANALYZE_SYSTEM_PROMPTS = {
     ),
 }
 
-# Rangos y direcciones IP privadas/bloqueadas para la URL de destino
-_PRIVATE_NETWORKS = [
-    "0.0.0.0/8",
-    "10.0.0.0/8",
-    "127.0.0.0/8",
-    "169.254.0.0/16",
-    "172.16.0.0/12",
-    "192.168.0.0/16",
-    "fd00::/8",
-    "fe80::/10",
-    "::1/128",
-]
-_LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+# Validación SSRF de URLs destino (y de cada redirección)
+_BLOCKED_HOSTNAMES = {"localhost", "localhost.localdomain"}
+_MAX_REDIRECTS = 5
+# Rangos no globales que ipaddress no marca como private/reserved en todas las versiones
+_EXTRA_BLOCKED_NETWORKS = tuple(
+    ipaddress.ip_network(cidr)
+    for cidr in (
+        "100.64.0.0/10",      # CGNAT (RFC 6598)
+        "192.0.0.0/24",       # IETF protocol assignments
+        "192.0.2.0/24",       # TEST-NET-1
+        "198.18.0.0/15",      # benchmarking
+        "198.51.100.0/24",    # TEST-NET-2
+        "203.0.113.0/24",     # TEST-NET-3
+        "2001:db8::/32",      # documentación IPv6
+    )
+)
+
+
+def _is_blocked_ip(addr) -> bool:
+    """Bloquea rangos privados/no enrutables según ipaddress (IPv4 e IPv6)."""
+    return any((
+        addr.is_private,
+        addr.is_loopback,
+        addr.is_link_local,
+        addr.is_multicast,
+        addr.is_reserved,
+        addr.is_unspecified,
+        any(addr in net for net in _EXTRA_BLOCKED_NETWORKS),
+    ))
 
 
 def _is_blocked_url(url: str) -> bool:
-    """Devuelve True si la URL apunta a una dirección privada/loopback."""
+    """Devuelve True si la URL no es http(s) o apunta a IP/nombre no público.
+
+    Fail-closed: cualquier error de parseo se considera bloqueado. Los nombres
+    de dominio no se resuelven en el host (Tor resuelve con socks5h).
+    """
     try:
         parsed = urlparse(url)
-        hostname = parsed.hostname
-        if not hostname:
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
             return True
-        # IPV4
-        if ":" not in hostname:
-            ip = hostname
-            for net in _PRIMARY_IPV4_NETworks if False else []:
-                pass
-        # Comprobar loopback y privados simples
-        if hostname in _LOOPBACK:
+        host = parsed.hostname.strip("[]").lower()
+        if host in _BLOCKED_HOSTNAMES or host.endswith(".localhost"):
             return True
-        # IPv4 privados
-        if ip.startswith("10.") or ip.startswith("172.16.") or ip.startswith("192.168.") or ip.startswith("169.254."):
-            return True
-        # IPv6 fd/fe80
-        if hostname.startswith("fd") or hostname.startswith("fe80"):
-            return True
-        return False
+        try:
+            addr = ipaddress.ip_address(host)
+        except ValueError:
+            return False
+        candidates = [addr]
+        if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+            candidates.append(addr.ipv4_mapped)
+        return any(_is_blocked_ip(candidate) for candidate in candidates)
     except Exception:
         return True
-
-
-PRIMARY_IPV4_NETworks = [
-    "10.0.0.0/8",
-    "172.16.0.0/12",
-    "192.168.0.0/16",
-]
 
 
 # Creación de la app FastAPI
@@ -184,60 +192,74 @@ async def descargar_con_tor(url: str, max_size: int = MAX_FILE_SIZE) -> tuple[by
     """
     Descarga un archivo exclusivamente a través de la red Tor, leyendo en streaming
     para no cargar todo en memoria y abortando si se supera max_size.
-    Usa socks5h:// a través de searvga_tor.
+    Usa socks5h:// a través de searvga_tor. Cada salto de redirección se valida
+    contra SSRF antes de solicitarlo (sin follow_redirects a ciegas).
     Lanza excepciones HTTP si excede el tamaño o hay error de red.
     """
-    # Validación básica de bloqueo de IPs privadas/loopback
-    if _is_blocked_url(url):
-        raise HTTPException(status_code=400, detail="URL bloqueada: no se permite acceder a direcciones privadas o loopback a través de Tor")
-
+    current_url = url
     limits = httpx.Limits(max_connections=5, max_keepalive_connections=2)
     timeout = httpx.Timeout(connect=10.0, read=15.0, write=15.0, pool=15.0)
 
-    async with httpx.AsyncClient(
-        proxy=TOR_PROXY,
-        timeout=timeout,
-        limits=limits,
-        follow_redirects=True,
-    ) as client:
-        try:
-            async with client.stream("GET", url, follow_redirects=True) as response:
-                response.raise_for_status()
-
-                cl_header = response.headers.get("content-length")
-                if cl_header and cl_header.isdigit() and int(cl_header) > max_size:
+    try:
+        async with httpx.AsyncClient(
+            proxy=TOR_PROXY,
+            timeout=timeout,
+            limits=limits,
+            follow_redirects=False,
+        ) as client:
+            for _ in range(_MAX_REDIRECTS + 1):
+                if _is_blocked_url(current_url):
                     raise HTTPException(
-                        status_code=413,
-                        detail=f"Archivo demasiado grande según Content-Length: {int(cl_header)} bytes (máx: {max_size})"
+                        status_code=400,
+                        detail="URL bloqueada: no se permite acceder a direcciones privadas o loopback a través de Tor"
                     )
 
-                # Descarga en streaming con corte inmediato al superar max_size
-                content = bytearray()
-                async for chunk in response.aiter_bytes(chunk_size=8192):
-                    if len(content) + len(chunk) > max_size:
+                async with client.stream("GET", current_url) as response:
+                    if response.status_code in (301, 302, 303, 307, 308):
+                        location = response.headers.get("location")
+                        if not location:
+                            raise HTTPException(status_code=502, detail="Redirección sin cabecera Location vía Tor")
+                        current_url = str(response.url.join(location))
+                        continue
+
+                    response.raise_for_status()
+
+                    cl_header = response.headers.get("content-length")
+                    if cl_header and cl_header.isdigit() and int(cl_header) > max_size:
                         raise HTTPException(
                             status_code=413,
-                            detail=f"Archivo demasiado grande: supera el límite de {max_size} bytes"
+                            detail=f"Archivo demasiado grande según Content-Length: {int(cl_header)} bytes (máx: {max_size})"
                         )
-                    content.extend(chunk)
 
-                ct = response.headers.get("content-type", "")
-                return bytes(content), ct
-        except HTTPException:
-            # Volver a lanzar HTTPException (incluye 400 SSRF y 413 por tamaño)
-            raise
-        except httpx.HTTPStatusError as e:
-            code = e.response.status_code
-            if code in (401, 403, 404, 429):
-                raise HTTPException(
-                    status_code=code,
-                    detail=f"Respuesta HTTP {code} del servidor remoto a través de Tor (si es 403/429, prueba ./rotar-ip-tor.sh)"
-                )
-            raise HTTPException(status_code=502, detail=f"Error HTTP {code} del origen vía Tor: {str(e)}")
-        except httpx.HTTPError as e:
-            raise HTTPException(status_code=502, detail=f"Error de red/conexión Tor: {str(e)}")
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Error inesperado: {str(e)}")
+                    # Descarga en streaming con corte inmediato al superar max_size
+                    content = bytearray()
+                    async for chunk in response.aiter_bytes(chunk_size=8192):
+                        if len(content) + len(chunk) > max_size:
+                            raise HTTPException(
+                                status_code=413,
+                                detail=f"Archivo demasiado grande: supera el límite de {max_size} bytes"
+                            )
+                        content.extend(chunk)
+
+                    ct = response.headers.get("content-type", "")
+                    return bytes(content), ct
+
+            raise HTTPException(status_code=502, detail="Demasiadas redirecciones a través de Tor")
+    except HTTPException:
+        # Volver a lanzar HTTPException (incluye 400 SSRF y 413 por tamaño)
+        raise
+    except httpx.HTTPStatusError as e:
+        code = e.response.status_code
+        if code in (401, 403, 404, 429):
+            raise HTTPException(
+                status_code=code,
+                detail=f"Respuesta HTTP {code} del servidor remoto a través de Tor (si es 403/429, prueba ./rotar-ip-tor.sh)"
+            )
+        raise HTTPException(status_code=502, detail=f"Error HTTP {code} del origen vía Tor: {str(e)}")
+    except httpx.HTTPError as e:
+        raise HTTPException(status_code=502, detail=f"Error de red/conexión Tor: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error inesperado: {str(e)}")
 
 
 def extraer_metadata_pdf(content: bytes) -> Dict[str, Any]:
