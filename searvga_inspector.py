@@ -252,6 +252,7 @@ async def descargar_con_tor(url: str, max_size: int = MAX_FILE_SIZE) -> tuple[by
         ) as client:
             for _ in range(_MAX_REDIRECTS + 1):
                 if _is_blocked_url(current_url):
+                    INSPECT_TOTAL["ssrf_blocked"] += 1
                     raise HTTPException(
                         status_code=400,
                         detail="URL bloqueada: no se permite acceder a direcciones privadas o loopback a través de Tor"
@@ -269,6 +270,7 @@ async def descargar_con_tor(url: str, max_size: int = MAX_FILE_SIZE) -> tuple[by
 
                     cl_header = response.headers.get("content-length")
                     if cl_header and cl_header.isdigit() and int(cl_header) > max_size:
+                        INSPECT_TOTAL["too_large"] += 1
                         raise HTTPException(
                             status_code=413,
                             detail=f"Archivo demasiado grande según Content-Length: {int(cl_header)} bytes (máx: {max_size})"
@@ -278,6 +280,7 @@ async def descargar_con_tor(url: str, max_size: int = MAX_FILE_SIZE) -> tuple[by
                     content = bytearray()
                     async for chunk in response.aiter_bytes(chunk_size=8192):
                         if len(content) + len(chunk) > max_size:
+                            INSPECT_TOTAL["too_large"] += 1
                             raise HTTPException(
                                 status_code=413,
                                 detail=f"Archivo demasiado grande: supera el límite de {max_size} bytes"
@@ -298,10 +301,13 @@ async def descargar_con_tor(url: str, max_size: int = MAX_FILE_SIZE) -> tuple[by
                 status_code=code,
                 detail=f"Respuesta HTTP {code} del servidor remoto a través de Tor (si es 403/429, prueba ./rotar-ip-tor.sh)"
             )
+        INSPECT_TOTAL["error"] += 1
         raise HTTPException(status_code=502, detail=f"Error HTTP {code} del origen vía Tor: {str(e)}")
     except httpx.HTTPError as e:
+        INSPECT_TOTAL["error"] += 1
         raise HTTPException(status_code=502, detail=f"Error de red/conexión Tor: {str(e)}")
     except Exception as e:
+        INSPECT_TOTAL["error"] += 1
         raise HTTPException(status_code=500, detail=f"Error inesperado: {str(e)}")
 
 
@@ -562,11 +568,13 @@ async def inspect_url(url: str = Query(..., description="URL del archivo a inspe
         if "sha256" not in metadata["metadatos"]:
             metadata["metadatos"]["sha256"] = sha256_hash
         
+        INSPECT_TOTAL["ok"] += 1
         return JSONResponse(content=metadata)
         
     except HTTPException as he:
         raise he
     except Exception as e:
+        INSPECT_TOTAL["error"] += 1
         raise HTTPException(status_code=500, detail=f"Error interno de inspección: {str(e)}")
 
 
@@ -840,14 +848,20 @@ async def analyze(payload: Dict[str, Any] = Body(...)):
         }
         if pipeline_detail:
             error_body["pipeline_detalle"] = pipeline_detail
+        _m = "pipeline" if LLM_PIPELINE_MODE == "pipeline" else "chat"
+        ANALYZE_TOTAL[_m]["partial_error" if isinstance(error_body, dict) and ("partialOutput" in error_body or "pipelineResults" in error_body) else "error"] += 1
         return JSONResponse(status_code=502, content=error_body)
 
     text, next_queries = _parse_llm_response(content)
     if not text:
+        _m = "pipeline" if LLM_PIPELINE_MODE == "pipeline" else "chat"
+        ANALYZE_TOTAL[_m]["error"] += 1
         return JSONResponse(status_code=503, content={
             "ok": False, "error": "El motor LLM local no devolvio contenido valido", "mode": mode
         })
 
+    _m = "pipeline" if LLM_PIPELINE_MODE == "pipeline" else "chat"
+    ANALYZE_TOTAL[_m]["ok"] += 1
     return JSONResponse(content={
         "ok": True,
         "mode": mode,
