@@ -9,10 +9,14 @@ services:
       - ./searx:/etc/searxng
     environment:
       - SEARXNG_BASE_URL=http://localhost:8889/
+      # Obligatorio: sin clave se aborta el arranque (nunca clave por defecto en Git).
+      # Generar en .env con: openssl rand -hex 32
+      - SEARXNG_SECRET=${SEARXNG_SECRET:?Defina SEARXNG_SECRET en .env (openssl rand -hex 32)}
     tmpfs:
       - /tmp:size=128M,noexec,nosuid,nodev
       - /var/log:size=64M,noexec,nosuid,nodev
     read_only: true
+    mem_limit: 384m
     cap_drop:
       - ALL
     security_opt:
@@ -42,6 +46,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+    mem_limit: 192m
     logging:
       driver: "none"
 
@@ -68,6 +73,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    mem_limit: 128m
     logging:
       driver: "none"
     depends_on:
