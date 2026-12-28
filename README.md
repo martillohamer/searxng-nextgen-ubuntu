@@ -56,7 +56,7 @@ Techo teórico del stack: **960 MiB**; consumo habitual ~260 MiB. Pensado para d
 | `/health` | `GET` | `200` con `{"status":"ok","tor_proxy":true,"memory_limit_mb":256}` (servido por Nginx; no confundir con `8889/healthz` de SearXNG). |
 | `/api/search` | `GET` | Proxy a SearXNG (`q`, `format=json`, `categories=general` u `onions`). |
 | `/inspect` | `GET` | `url=...`: descarga vía Tor, SHA-256 y metadatos de html/texto/pdf/imagen/binario. `400` SSRF, `413` > `MAX_FILE_SIZE_MB=8`. |
-| `/analyze` | `POST` | Célula LLM (`{"mode":"briefing|guion|angulos","query":"..."}`): `ok`, `mode`, `text`, `next_queries` (máx. 3), `model`, `timestamp`. `400`/`502`/`503` controlados. |
+| `/analyze` | `POST` | Célula LLM (`{"mode":"briefing|guion|angulos","query":"..."}`): `ok`, `mode`, `text`, `next_queries` (máx. 3), `model`, `timestamp`. `400`/`502`/`503` controlados. Con `LLM_PIPELINE_MODE=pipeline` delega en `POST {LLM_BASE_URL}/pipelines/run` (`search-and-synthesize`); por defecto `chat` (OpenAI-compatible). |
 
 ## Seguridad y límites
 
@@ -96,6 +96,9 @@ chmod 600 .env
 # 2. Configurar la Célula (alias del gateway en la red compartida; LLM_API_KEY del gateway)
 #    LLM_BASE_URL=http://manteka-freellmapi-extended:3005/v1
 #    LLM_API_KEY=<clave habilitada en el gateway>
+#    LLM_PIPELINE_MODE=chat|pipeline   # pipeline usa search-and-synthesize con fallback a chat
+#    LLM_PIPELINE_ID=search-and-synthesize
+#    LLM_PIPELINE_FALLBACK=1
 
 # 3. Levantar y validar el stack
 ./arrancar-searvga.sh
@@ -117,7 +120,7 @@ curl -s -X POST -H 'Content-Type: application/json' \
 Tests unitarios del inspector (mocks de `httpx`, sin red ni Tor):
 
 ```bash
-pytest -q tests/unit/test_inspector.py    # 60 passed
+pytest -q tests/unit/test_inspector.py    # 70 passed
 ```
 
 ## Notas de configuración
