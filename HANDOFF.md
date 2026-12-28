@@ -1,6 +1,6 @@
 # HANDOFF — SEARVGA // T-800
 
-Estado: operativo en `main` (HEAD `7e5450367`). Punto de respaldo: tag `Ubuntor-Final`.
+Estado: operativo en `feat/celula-inteligencia`. Punto de respaldo: tag `Ubuntor-Final`.
 
 ## Arquitectura real
 
@@ -10,6 +10,7 @@ Cuatro servicios en `docker-compose.yml`:
 - `core` / `searvga_core`: SearXNG en `127.0.0.1:8889`, con `./searx` montado en `/etc/searxng`.
 - `inspector` / `searvga_inspector`: FastAPI construida desde `Dockerfile.inspector`, escucha `:8081` solo en la red interna y tiene `mem_limit: 256m`.
 - `tor` / `searvga_tor`: SOCKS5 `socks5h://searvga_tor:9150` con healthcheck `nc -z`, `MAX_CIRCUIT_DIRTINESS=180` y sin exponer el puerto al host.
+- Red compartida: los cuatro servicios de SEARVGA y `manteka-freellmapi-extended` (Gateway LLM, `127.0.0.1:3005`) conviven en `searxng-nextgen-ubuntu_default` (`172.20.0.0/16`). El inspector alcanza al gateway por su alias Docker `manteka-freellmapi-extended:3005`, sin bridge TCP adicional y sin exponer el gateway fuera de `127.0.0.1`.
 
 ## Decisiones clave y por qué
 
@@ -30,6 +31,13 @@ Cuatro servicios en `docker-compose.yml`:
 No se añadieron dependencias: `ui/index.html` es autocontenido y `ui/nginx.conf` conserva la CSP original (`default-src 'self'`, `connect-src 'self'`, etc.). Web Crypto exige contexto seguro; en local se usa `http://127.0.0.1:8890`.
 
 Arranque y operación: `./arrancar-searvga.sh` levanta el stack y valida `/health` y `/api/search`; la rotación del circuito de Tor se ejecuta en el host con `./rotar-ip-tor.sh` y no se expone desde la UI.
+
+## Cierre de la Fase 4 — Inteligencia Célula
+
+- `793930434` — Célula de Inteligencia: panel `CÉLULA` con tecla `I`, modos briefing / guion 9:16 / ángulos, interruptores para incluir resultados, Rayos X y dossier desbloqueado, chips de `next_queries` y pase al dossier en RAM. `POST /analyze` en el inspector consulta un motor OpenAI-compatible del host y devuelve JSON con `ok`, `mode`, `text`, `next_queries` (máx. 3) y `model`; fallos limpios con `400`/`502`/`503`. CSP intacta, sin librerías ni CDN.
+- `63bef7c8d` — `LLM_API_KEY` opcional: se lee del entorno, se envía como `Authorization: Bearer …` a `/models` y `/chat/completions`, se redacta en detalles de error y nunca aparece en `/health` ni en logs. Se interpola desde `.env` o el entorno del host mediante `${LLM_API_KEY:-}`; `.env` está en `.gitignore`.
+- `2027a59e4` — Conexión de la Célula con el gateway LLM por `LLM_BASE_URL` (Variable sobreescribible desde `.env`, sin pasar por Tor). La configuración original `http://172.20.0.1:3001/v1` apuntaba a un puerto sin listener: el gateway publica `127.0.0.1:3005` y escucha `3005/tcp` (`PORT=3005` en su compose). Se corrige a `http://manteka-freellmapi-extended:3005/v1` usando el alias de `searxng-nextgen-ubuntu_default`; el script maestro `./arrancar-todo-searvga.sh` comprueba `127.0.0.1:3005/api/ping` sin recrear el gateway si ya está Up.
+- El parseo de respuestas descarta bloques de razonamiento interno (`<think>`, `<thinking>`, `<reasoning>`) antes de interpretar el JSON o mostrar el texto, de modo que la UI nunca expone ese contenido al usuario.
 
 ## Notas prácticas
 
