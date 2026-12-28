@@ -14,6 +14,7 @@ import json
 import re
 import hashlib
 import asyncio
+import time
 from datetime import datetime, timezone
 from typing import Optional, Dict, Any
 from urllib.parse import urlparse
@@ -40,6 +41,13 @@ except (TypeError, ValueError):
     LLM_TIMEOUT_S = 35.0
 # Secreto del proveedor local: solo en memoria, nunca se loguea ni se devuelve
 LLM_API_KEY = os.getenv("LLM_API_KEY", "").strip()
+
+# Modo de la Célula: "chat" (compatibilidad) o "pipeline" (POST /v1/pipelines/run)
+LLM_PIPELINE_MODE = os.getenv("LLM_PIPELINE_MODE", "chat").strip().lower()
+if LLM_PIPELINE_MODE not in ("chat", "pipeline"):
+    LLM_PIPELINE_MODE = "chat"
+LLM_PIPELINE_ID = os.getenv("LLM_PIPELINE_ID", "search-and-synthesize").strip() or "search-and-synthesize"
+LLM_PIPELINE_FALLBACK = os.getenv("LLM_PIPELINE_FALLBACK", "1").strip().lower() not in ("0", "false", "no", "off")
 
 ANALYZE_MODES = ("briefing", "guion", "angulos")
 ANALYZE_SYSTEM_PROMPTS = {
@@ -628,10 +636,116 @@ def _parse_llm_response(content):
     return text, next_queries
 
 
+def _pipeline_url() -> str:
+    """Construye la ruta de ejecución sin duplicar /v1 cuando LLM_BASE_URL ya lo incluye."""
+    base = LLM_BASE_URL.rstrip("/")
+    if base.endswith("/pipelines/run"):
+        return base
+    if base.endswith("/v1"):
+        return base + "/pipelines/run"
+    return base + "/v1/pipelines/run"
+
+
+def _extract_llm_content(value):
+    """Extrae texto de respuestas OpenAI-like o de salidas de pasos del pipeline."""
+    if isinstance(value, str):
+        return value
+    if not isinstance(value, dict):
+        return ""
+    choices = value.get("choices")
+    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+        message = choices[0].get("message")
+        if isinstance(message, dict) and isinstance(message.get("content"), str):
+            return message["content"]
+    for key in ("text", "content", "response", "answer"):
+        nested = value.get(key)
+        if isinstance(nested, str) and nested.strip():
+            return nested
+        if isinstance(nested, dict):
+            found = _extract_llm_content(nested)
+            if found.strip():
+                return found
+    return ""
+
+
+def _pipeline_result_content(data):
+    """Extrae (contenido, modelo) de la respuesta de POST /v1/pipelines/run."""
+    if not isinstance(data, dict):
+        return "", None
+    final = data.get("finalOutput")
+    content = ""
+    if isinstance(final, dict):
+        content = _extract_llm_content(final.get("answer"))
+    model = None
+    results = data.get("results")
+    if isinstance(results, list):
+        for step in results:
+            if isinstance(step, dict) and step.get("step") == "llm":
+                if not content:
+                    content = _extract_llm_content(step.get("output"))
+                if isinstance(step.get("model"), str) and step["model"] not in ("", "unknown"):
+                    model = step["model"]
+                break
+    if not content and isinstance(final, dict):
+        for key, val in final.items():
+            if key in ("query", "searchResults"):
+                continue
+            content = _extract_llm_content(val)
+            if content.strip():
+                break
+    return content, model
+
+
+async def _chat_completion(client, headers, messages, timeout_s=None):
+    """Llamada OpenAI-compatible clásica; devuelve (contenido, modelo)."""
+    effective_timeout = timeout_s if timeout_s is not None else LLM_TIMEOUT_S
+    model = await _resolve_llm_model(client, headers)
+    response = await client.post(
+        LLM_BASE_URL + "/chat/completions",
+        headers=headers,
+        json={
+            "model": model,
+            "messages": messages,
+            "temperature": 0.3,
+            "max_tokens": 1400,
+        },
+        timeout=effective_timeout,
+    )
+    response.raise_for_status()
+    llm_data = response.json()
+    try:
+        content = llm_data.get("choices", [{}])[0].get("message", {}).get("content", "")
+    except (AttributeError, IndexError, TypeError, KeyError):
+        content = ""
+    return content, model
+
+
+async def _pipeline_completion(client, headers, query, mode, timeout_s):
+    """Delega en el pipeline builtin search-and-synthesize del gateway local."""
+    response = await client.post(
+        _pipeline_url(),
+        headers=headers,
+        json={
+            "pipelineId": LLM_PIPELINE_ID,
+            "input": {
+                "query": query,
+                "mode": mode,
+                "instrucciones": ANALYZE_SYSTEM_PROMPTS[mode],
+            },
+            "continueOnError": True,
+        },
+        timeout=timeout_s,
+    )
+    response.raise_for_status()
+    content, step_model = _pipeline_result_content(response.json())
+    default_model = LLM_MODEL if LLM_MODEL and LLM_MODEL.lower() != "auto" else LLM_PIPELINE_ID
+    return content, step_model or default_model
+
+
 @app.post("/analyze")
 async def analyze(payload: Dict[str, Any] = Body(...)):
     """
-    Célula de inteligencia local: delega en un LLM OpenAI-compatible en el host.
+    Célula de inteligencia local: delega en el gateway LLM (chat o pipeline).
     Solo trabaja en RAM; ningún dato ni respuesta se escribe en disco.
     """
     mode = payload.get("mode") if isinstance(payload, dict) else None
@@ -656,38 +770,43 @@ async def analyze(payload: Dict[str, Any] = Body(...)):
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
     ]
     headers = _llm_headers()
+    started = time.monotonic()
+    pipeline_timeout = min(LLM_TIMEOUT_S, 25.0) if LLM_PIPELINE_FALLBACK else LLM_TIMEOUT_S
+    pipeline_detail = ""
+    content = ""
+    model = LLM_MODEL if LLM_MODEL and LLM_MODEL.lower() != "auto" else "local-model"
     try:
         timeout = httpx.Timeout(LLM_TIMEOUT_S, connect=min(5.0, LLM_TIMEOUT_S))
         async with httpx.AsyncClient(timeout=timeout) as client:
-            model = await _resolve_llm_model(client, headers)
-            response = await client.post(
-                LLM_BASE_URL + "/chat/completions",
-                headers=headers,
-                json={
-                    "model": model,
-                    "messages": messages,
-                    "temperature": 0.3,
-                    "max_tokens": 1400,
-                },
-            )
-            response.raise_for_status()
-            llm_data = response.json()
+            if LLM_PIPELINE_MODE == "pipeline":
+                try:
+                    content, model = await _pipeline_completion(
+                        client, headers, query.strip(), mode, pipeline_timeout
+                    )
+                except Exception as exc:
+                    if not LLM_PIPELINE_FALLBACK:
+                        raise
+                    pipeline_detail = _safe_error(exc)
+                if not content.strip() and LLM_PIPELINE_FALLBACK:
+                    remaining = max(1.0, min(LLM_TIMEOUT_S, 50.0 - (time.monotonic() - started)))
+                    content, model = await _chat_completion(client, headers, messages, remaining)
+            else:
+                content, model = await _chat_completion(client, headers, messages)
     except httpx.TimeoutException:
         return JSONResponse(status_code=502, content={
             "ok": False, "error": "El motor LLM local no respondio a tiempo", "mode": mode
         })
     except Exception as exc:
-        return JSONResponse(status_code=502, content={
+        error_body = {
             "ok": False,
             "error": "No se pudo contactar con el motor LLM local",
             "detalle": _safe_error(exc),
             "mode": mode,
-        })
+        }
+        if pipeline_detail:
+            error_body["pipeline_detalle"] = pipeline_detail
+        return JSONResponse(status_code=502, content=error_body)
 
-    try:
-        content = llm_data.get("choices", [{}])[0].get("message", {}).get("content", "")
-    except (AttributeError, IndexError, TypeError, KeyError):
-        content = ""
     text, next_queries = _parse_llm_response(content)
     if not text:
         return JSONResponse(status_code=503, content={
