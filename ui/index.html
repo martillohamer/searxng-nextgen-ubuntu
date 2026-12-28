@@ -854,7 +854,8 @@ function celulaRun(){
     })
     .catch(function(e){
       if(e&&e.name==="AbortError")e=new Error("TIMEOUT DEL MOTOR LLM LOCAL");
-      var msg=(e&&e.message)?e.message:String(e);
+      var raw=(e&&e.message!==undefined)?e.message:e;
+  var msg=(typeof raw==="string")?raw:JSON.stringify(raw);
       celulaMsg("ERROR: "+msg,"err");setOp("CÉLULA ERROR","err");
       var out=$("celula-output");if(out)out.textContent="NO SE PUDO GENERAR EL ANÁLISIS — "+msg;
       var next=$("celula-next");if(next)next.textContent="";
