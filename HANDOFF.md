@@ -20,6 +20,19 @@ Cuatro servicios en `docker-compose.yml`:
 - **Inspector en RAM y con límites**: `MAX_FILE_SIZE_MB=8` (8388608 bytes) con comprobación de `Content-Length` y corte en streaming que devuelve `413`; validación SSRF con `ipaddress.ip_address` (privado, loopback, link-local, multicast, reservado, unspecified, IPv4-mapped y CGNAT `100.64.0.0/10`) y **revalidación manual de cada redirección** (`follow_redirects=False`, tope 5 saltos), con `400`/`502` según caso; `401`/`403`/`404`/`429` remotos se propagan y el resto de fallos se traducen a `502`. Detecta html, texto, pdf, imagen y binario, calcula SHA-256 y extrae título/descripción HTML y metadatos de PDF/imagen (incluido GPS cuando está presente). Cubierto por `tests/unit/test_inspector.py` (70 tests con `httpx.MockTransport`).
 - **Secreto de SearXNG fuera de Git**: `server.secret_key` eliminado de `searx/settings.yml`; `docker-compose.yml` exige `SEARXNG_SECRET=${SEARXNG_SECRET:?...}` en `.env` (fail-fast, `openssl rand -hex 32`). SearXNG prioriza esa variable sobre el YAML (`searx/settings_defaults.py`).
 - **Perfil ligero para MX Linux (4 GB RAM)**: `mem_limit` de `384m` (`core`), `192m` (`tor`), `128m` (`ui`) y `256m` (`inspector`): techo 960 MiB, RSS habitual ~260 MiB. El stack de observabilidad de Repositorio B se mantiene opcional.
+
+--- Perfil MX Linux 4 GB (opt-in, nuevo) ---
+Un perfil de despliegue ligero para hardware de 4 GB o con restricciones de memoria, que se activa de forma opt-in y no toca el stack T-800 en ejecucion.
+
+- `docker-compose.mx4gb.yml` — override del compose con `mem_limit` ajustados (`core 512m`, `tor 256m`, `ui 192m`, `inspector 256m`) y **sin** los servicios de monitoreo (Prometheus/Grafana/Loki/Promtail) levantados por defecto.
+- `scripts/deploy-mx4gb.sh` — script con `--check` (valida compose config, .env.mx4gb y presencia de `SEARXNG_SECRET` sin tocar contenedores) y `--up` (levanta solo el perfil MX4GB en el destino, reutilizando la red `searxng-nextgen-ubuntu_default` ya creada por T-800).
+- `.env.mx4gb.example` — plantilla sin secretos reales; documenta `SEARXNG_SECRET` (generar con `openssl rand -hex 32`) y `LLM_BASE_URL=http://manteka-freellmapi-extended:3005/v1`.
+- Para usar: copiar `.env.mx4gb.example` -> `.env.mx4gb`, editar variables, y ejecutar:
+  ```
+  scripts/deploy-mx4gb.sh --check    # validacion sin mutar estado
+  scripts/deploy-mx4gb.sh --up       # levantar perfil MX4GB solo en destino
+  ```
+- Nota: los limites de memoria del perfil MX4GB son independientes a los del stack T-800; los contenedores T-800 mantienen sus limites actuales (`384m/192m/128m/256m`) y su arranque/operacion no se ve afectado.
 - **Arranque único**: `./arrancar-searvga.sh` es el script principal; levanta el stack, espera `/health` y valida `/api/search?...categories=general` con `200` antes de dar por bueno el arranque. El antiguo envoltorio `iniciar-searvga.sh` ya no existe.
 - **Incidente resuelto (502 desde el host)**: un contenedor nginx huérfano retenía el enlace de `127.0.0.1:8890` y redirigía a una IP antigua; se eliminaron el huérfano y su `docker-proxy`, y se recreó el stack. Los respaldos locales correspondientes están en `.searvga-backups/`, ignorado por Git.
 

@@ -49,6 +49,18 @@ flowchart LR
 
 Techo teórico del stack: **960 MiB**; consumo habitual ~260 MiB. Pensado para despliegue ligero en **MX Linux con 4 GB RAM** (el stack de monitoreo de Repositorio B es opcional).
 
+--- Perfil MX Linux 4 GB (opcional) ---
+Para despliegues con restricciones de memoria más estrictas o en hardware de 4 GB donde no se necesita el stack de observabilidad completo, se incluye un perfil opt-in:
+
+  * Archivo: `docker-compose.mx4gb.yml` (solo se levanta al pasar `--env-file .env.mx4gb`).
+  * Script: `scripts/deploy-mx4gb.sh` (modos `--check` y `--up`).
+  * Variables: `.env.mx4gb.example` (documenta `SEARXNG_SECRET` y `LLM_BASE_URL`).
+  * Límites de memoria: `core 512m`, `tor 256m`, `ui 192m`, `inspector 256m` (total ~1.15 GiB).
+  * Sin Prometheus/Grafana/Loki/Promtail por defecto.
+  * Para activar: copiar `.env.mx4gb.example` a `.env.mx4gb`, editar los valores y ejecutar `scripts/deploy-mx4gb.sh --check` y luego `scripts/deploy-mx4gb.sh --up`.
+
+Estos valores no afectan al stack T-800 en ejecucion; la red `searxng-nextgen-ubuntu_default` se reutiliza y los contenedores T-800 mantienen sus limites actuales (`384m/192m/128m/256m`).
+
 ## Endpoints
 
 | Endpoint | Método | Descripción |
