@@ -27,3 +27,8 @@ Rama: `skynet/setup` (aislada de `main` y de T-800)
 - Revisar en MyLLM (`Provider Keys`) cuál es el 1 proveedor pendiente de los 10 para dejar 10/10 sanos.
 - Pulsar `Refresh` en `Model Status` dentro de MyLLM.
 - Subir `LLM_TIMEOUT_S` en `.env` si `mode: "guion"` vuelve a agotar el tiempo.
+
+## Cierre 2026-12-30 (PR #8 / favicon SEARVGA)
+- Rama `skynet/setup` alineada por rebase con `origin/main` (`cb45726c0`) y respaldada con `--force-with-lease`.
+- Montaje read-only de `./ui/favicon.svg:/usr/share/nginx/html/favicon.svg:ro` en `searvga_ui` (`docker-compose.yml`) y enlace en `ui/index.html` (línea 208).
+- Verificado en caliente: `docker compose ps` (core, inspector, tor healthy, ui) y `GET /favicon.svg` en `127.0.0.1:8890` -> `200 OK` (`image/svg+xml`, 361 B).
