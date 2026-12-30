@@ -1279,8 +1279,14 @@ document.querySelectorAll(".bar-inspector .chip").forEach(function(btn){
     }
     var q = $("q");
     if(!q) return;
-    var dork = this.dataset.dork || "";
-    q.value = q.value.trim() ? (q.value.trim() + " " + dork) : dork;
+    var dork = (this.dataset.dork || "").trim();
+    if (!dork) return;
+    var cur = q.value.trim();
+    var escaped = dork.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    var re = new RegExp("(^|\\s)" + escaped + "(\\s|$)", "i");
+    if (!re.test(cur)) {
+      q.value = cur ? (cur + " " + dork) : dork;
+    }
     q.focus();
   };
 });
