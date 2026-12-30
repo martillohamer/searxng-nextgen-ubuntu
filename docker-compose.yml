@@ -8,7 +8,7 @@ services:
     volumes:
       - ./searx:/etc/searxng
     environment:
-      - SEARXNG_BASE_URL=http://localhost:8889/
+      - SEARXNG_BASE_URL=${SEARXNG_BASE_URL:-http://127.0.0.1:8889/}
       # Obligatorio: sin clave se aborta el arranque (nunca clave por defecto en Git).
       # Generar en .env con: openssl rand -hex 32
       - SEARXNG_SECRET=${SEARXNG_SECRET:?Defina SEARXNG_SECRET en .env (openssl rand -hex 32)}
@@ -94,7 +94,7 @@ services:
       - PIP_NO_CACHE_DIR=1
       - LLM_BASE_URL=${LLM_BASE_URL:-http://manteka-freellmapi-extended:3005/v1}
       - LLM_MODEL=auto
-      - LLM_TIMEOUT_S=35
+      - LLM_TIMEOUT_S=${LLM_TIMEOUT_S:-120}
       - LLM_API_KEY=${LLM_API_KEY:-}
       - LLM_PIPELINE_MODE=${LLM_PIPELINE_MODE:-chat}
       - LLM_PIPELINE_ID=${LLM_PIPELINE_ID:-search-and-synthesize}
